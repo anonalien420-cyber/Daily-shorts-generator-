@@ -1,0 +1,13 @@
+# Daily Shorts Generator — Python dependencies (all free / open source).
+# System dependency (not pip): ffmpeg — installed by the GitHub workflow
+# and available on most machines (https://ffmpeg.org/download.html).
+
+requests>=2.31
+httpx>=0.27
+Pillow>=10.0
+numpy>=1.26
+moviepy>=1.0.3
+edge-tts>=6.1.0
+pydub>=0.25.1
+google-api-python-client>=2.100
+google-auth-oauthlib>=1.2
