@@ -1,0 +1,207 @@
+
+name: Daily Shorts Pipeline
+
+
+
+# Daily Automated 2D Flat Cartoon Shorts Generator & Auto-Poster.
+
+# - Runs once every 24h (08:00 UTC) + manual workflow_dispatch.
+
+# - Tests first, then the full generate-and-post pipeline.
+
+# - Uploads the finished video package as an Actions artifact.
+
+# - Posts only to platforms whose credentials are configured; everything
+
+#   else dry-runs and is reported, never fails the run.
+
+# - Zero paid services: free-tier APIs + open-source libraries only.
+
+#
+
+# Required repo secrets (all optional — see README.md):
+
+#   GEMINI_API_KEY / GROQ_API_KEY   script generation (either one)
+
+#   HF_API_TOKEN                    optional image backend
+
+#   YT_TOKEN_B64 / YT_CLIENT_SECRETS_B64   YouTube OAuth (base64 JSON)
+
+#   TIKTOK_ACCESS_TOKEN             TikTok Content Posting API
+
+#   IG_ACCESS_TOKEN / IG_USER_ID / IG_VIDEO_URL   Instagram Reels
+
+#   DISCORD_WEBHOOK_URL / TELEGRAM_BOT_TOKEN + TELEGRAM_CHAT_ID
+
+#   ENABLE_YOUTUBE / ENABLE_TIKTOK / ENABLE_INSTAGRAM (default true)
+
+
+
+on:
+
+  schedule:
+
+    - cron: "0 8 * * *"  # daily at 08:00 UTC
+
+  workflow_dispatch:
+
+    inputs:
+
+      topic:
+
+        description: "Optional topic override (leave empty for auto-discovery)"
+
+        required: false
+
+        default: ""
+
+      dry_run:
+
+        description: "Render + package only, no uploads (true/false)"
+
+        required: false
+
+        default: "false"
+
+
+
+jobs:
+
+  test:
+
+    name: Unit tests
+
+    runs-on: ubuntu-latest
+
+    steps:
+
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+
+        with:
+
+          python-version: "3.11"
+
+          cache: pip
+
+      - name: Install ffmpeg
+
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+
+      - name: Install Python deps
+
+        run: pip install -r requirements.txt
+
+      - name: Run tests
+
+        run: python -m unittest discover -s tests -v
+
+
+
+  generate-and-post:
+
+    name: Generate and post today's Short
+
+    runs-on: ubuntu-latest
+
+    needs: test
+
+    steps:
+
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+
+        with:
+
+          python-version: "3.11"
+
+          cache: pip
+
+      - name: Install ffmpeg
+
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+
+      - name: Install Python deps
+
+        run: pip install -r requirements.txt
+
+      - name: Run daily pipeline
+
+        env:
+
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+
+          HF_API_TOKEN: ${{ secrets.HF_API_TOKEN }}
+
+          EDGE_TTS_VOICE: en-US-ChristopherNeural
+
+          ENABLE_YOUTUBE: ${{ secrets.ENABLE_YOUTUBE }}
+
+          ENABLE_TIKTOK: ${{ secrets.ENABLE_TIKTOK }}
+
+          ENABLE_INSTAGRAM: ${{ secrets.ENABLE_INSTAGRAM }}
+
+          YT_TOKEN_B64: ${{ secrets.YT_TOKEN_B64 }}
+
+          YT_CLIENT_SECRETS_B64: ${{ secrets.YT_CLIENT_SECRETS_B64 }}
+
+          TIKTOK_ACCESS_TOKEN: ${{ secrets.TIKTOK_ACCESS_TOKEN }}
+
+          IG_ACCESS_TOKEN: ${{ secrets.IG_ACCESS_TOKEN }}
+
+          IG_USER_ID: ${{ secrets.IG_USER_ID }}
+
+          IG_VIDEO_URL: ${{ secrets.IG_VIDEO_URL }}
+
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+
+          DRY_RUN: ${{ inputs.dry_run || 'false' }}
+
+        run: |
+
+          if [ -n "${{ inputs.topic }}" ]; then
+
+            python -m src.pipeline --topic "${{ inputs.topic }}"
+
+          else
+
+            python -m src.pipeline
+
+          fi
+
+      - name: Upload video package artifact
+
+        uses: actions/upload-artifact@v4
+
+        if: always()
+
+        with:
+
+          name: daily-short-${{ github.run_number }}
+
+          path: output/
+
+          retention-days: 30
+
+      - name: Commit updated topic queue/history
+
+        run: |
+
+          git config user.name "shorts-bot"
+
+          git config user.email "shorts-bot@users.noreply.github.com"
+
+          git add topics/queue.json topics/history.json || true
+
+          git diff --cached --quiet || git commit -m "chore: update topic queue/history [skip ci]"
+
+          git push || echo "nothing to push or push not permitted"
+
