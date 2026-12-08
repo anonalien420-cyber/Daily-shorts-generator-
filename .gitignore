@@ -1,0 +1,26 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+
+# Secrets — NEVER commit these
+.env
+token.json
+client_secrets.json
+*.pem
+*.key
+
+# Generated output (videos, images, audio) — kept out of git.
+# The daily workflow uploads output/ as an Actions artifact instead.
+output/
+# NOTE: topics/queue.json and topics/history.json are intentionally TRACKED:
+# they are the dedup state that stops the pipeline repeating a topic.
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
