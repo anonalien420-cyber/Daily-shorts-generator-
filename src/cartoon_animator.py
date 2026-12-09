@@ -353,7 +353,10 @@ def render_beat_segment(beat, image_path, work_dir, index):
     if puppet_enabled():
         try:
             out = os.path.join(work_dir, f"beat_{index:02d}_puppet.mp4")
-            _puppet.render_beat_clip(beat, image_path, out)
+            # Camera-free frames (render size RW x RH): the mixed ffmpeg
+            # concat applies the beat's camera_motion with a crop filter,
+            # which is far faster than a Pillow crop+resize per frame.
+            _puppet.render_beat_clip(beat, image_path, out, camera=False)
             motion, _expr = _puppet.pick_motion_for_beat(beat)
             print(f"[animator] beat {index}: puppet ({motion})")
             return ("video", out)
@@ -363,14 +366,56 @@ def render_beat_segment(beat, image_path, work_dir, index):
     return ("image", image_path)
 
 
+def build_video_camera_filter(motion, duration):
+    """ffmpeg camera move for a VIDEO segment (puppet clip).
+
+    Two filters do what zoompan cannot on video: zoompan is a
+    still-image filter whose zoom state does not advance across video
+    frames (verified: first/last frame identical), and crop/scale w/h
+    expressions reject frame variables (`t`) at init time. The working
+    recipe is scale with eval=frame (w/h re-evaluated per frame) plus a
+    center crop for the pan/shake offsets:
+      1. scale to 1080x1920 (normalize the RW x RH puppet frames),
+      2. scale by a per-frame zoom factor Z (eval=frame),
+      3. crop the center 1080x1920 window, offset by X/Y for pan/shake.
+    Z follows the same curves as build_zoompan_expr.
+    """
+    dur = max(float(duration), 0.1)
+    if motion == "zoom_in":
+        z = f"(1+0.10*t/{dur})"
+        x, y = "(iw-ow)/2", "(ih-oh)/2"
+    elif motion == "zoom_out":
+        z = f"(1.10-0.10*t/{dur})"
+        x, y = "(iw-ow)/2", "(ih-oh)/2"
+    elif motion == "pan_left":
+        z = "1.06"
+        x, y = f"(iw-ow)*t/{dur}", "(ih-oh)/2"
+    elif motion == "pan_right":
+        z = "1.06"
+        x, y = f"(iw-ow)*(1-t/{dur})", "(ih-oh)/2"
+    elif motion == "shake_impact":
+        z = "1.08"
+        x = "(iw-ow)/2+12*sin(2*PI*1.5*t)"
+        y = "(ih-oh)/2+8*cos(2*PI*1.8*t)"
+    else:  # float_bob (default)
+        z = "1.05"
+        x, y = "(iw-ow)/2", "(ih-oh)/2+15*sin(2*PI*0.4*t)"
+    return (f"scale={WIDTH}:{HEIGHT},"
+            f"scale=w='iw*{z}':h='ih*{z}':eval=frame,"
+            f"crop={WIDTH}:{HEIGHT}:x='{x}':y='{y}'")
+
+
 def build_mixed_ffmpeg_command(segments, beats, audio_path, out_path):
     """ffmpeg command mixing puppet video segments and stills segments.
 
     segments: list of (kind, path) aligned with beats; kind "video" is an
-    already-rendered puppet mp4 (trimmed to the beat duration), kind
-    "image" is a still animated with the existing zoompan path. All
-    segments are concatenated at 1080x1920 / 30fps, then the mixed audio
-    track is mapped in.
+    already-rendered puppet mp4 at render size (RW x RH, no camera move
+    baked in — the beat's camera_motion is applied here with
+    build_video_camera_filter: scale eval=frame + crop, the only
+    combination that animates a zoom on video), kind "image" is a still
+    animated with the existing zoompan path. All segments are
+    concatenated at 1080x1920 / 30fps, then the mixed audio track is
+    mapped in.
     """
     inputs = []
     filters = []
@@ -386,8 +431,11 @@ def build_mixed_ffmpeg_command(segments, beats, audio_path, out_path):
                 f"format=yuv420p,settb=AVTB[v{i}]"
             )
         else:
+            camera = build_video_camera_filter(
+                beat.get("camera_motion", "float_bob"), dur)
             filters.append(
-                f"[{i}:v]fps={FPS},format=yuv420p,settb=AVTB,"
+                f"[{i}:v]{camera},"
+                f"format=yuv420p,settb=AVTB,"
                 f"trim=duration={dur},setpts=PTS-STARTPTS[v{i}]"
             )
     concat = "".join(f"[v{i}]" for i in range(len(segments)))
