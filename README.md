@@ -295,10 +295,15 @@ CPU-only GitHub Actions runners and would dominate the daily run's
 install time. The puppet system is Pillow + ffmpeg only — dependencies
 the pipeline already has.
 
-**Performance:** a full 45s Short renders ~1,300 puppet frames at
-roughly 0.05–0.10s per frame on a GitHub Actions runner (about 1–2
-minutes of the daily run). The smoke test in `tests/test_puppet.py`
-prints the measured seconds-per-frame.
+**Performance:** measured ~0.07–0.12s per frame on a small shared VM
+(0.066s/frame on a quiet run, 0.12s/frame under load) — a full 45s
+Short renders ~1,300 puppet frames in about 1.5–3 minutes, plus the
+ffmpeg concat. The smoke test in `tests/test_puppet.py` prints the
+measured seconds-per-frame on every run. The camera move is applied by
+ffmpeg (`scale` with `eval=frame` + `crop` — the only combination that
+animates a zoom on video; `zoompan` does not advance its zoom state
+across video frames, and `crop`/`scale` w/h reject frame variables at
+init), so Pillow never does a per-frame resize in the pipeline path.
 
 ## Troubleshooting
 
